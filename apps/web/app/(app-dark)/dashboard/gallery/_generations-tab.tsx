@@ -479,6 +479,8 @@ function GenerationCard({
         <button type="button" aria-label="Open" onClick={handleClick} className="absolute inset-0 z-[2]" style={{ cursor: 'pointer' }} />
       ) : null}
       {isVideo && job.output_media_url ? <PublishToSocial videoUrl={job.output_media_url} /> : null}
+      {/* gallery-delete soft-deletes generation_jobs rows only; vNext runs have no deleted_at yet */}
+      {job.source === 'legacy' ? (
       <button
         type="button"
         aria-label="Delete"
@@ -489,6 +491,7 @@ function GenerationCard({
       >
         {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
       </button>
+      ) : null}
       {isAdmin && job.output_media_url ? (
         <div className="absolute right-2 top-2 z-20">
           <button

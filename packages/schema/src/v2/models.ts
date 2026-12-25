@@ -114,6 +114,11 @@ export const V2VideoModeSpecSchema = z.object({
   promptSyntax: z.string().optional(),
   /** Whether the provider accepts a seed in this mode. */
   seed: z.boolean().default(false),
+  /**
+   * The clip is as long as its audio reference (audio-driven lip sync, e.g. OmniHuman):
+   * `seconds` is not sent to the provider, and the quote bills the MEASURED audio length.
+   */
+  lengthFromAudio: z.boolean().optional(),
   /** Provider gotchas an agent must know before calling. */
   notes: z.array(z.string()).default([]),
   /** The run that proved this exact cell. */
@@ -574,16 +579,20 @@ export const V2_MODELS: Record<string, V2ModelRecord> = {
     providerModel: 'omnihuman-1.5',
     kind: 'video',
     limits: {},
-    tier: 'premium',
-    status: 'candidate',
+    // 'standard', not 'premium': lip-syncing a talking head is not gated behind Pro Plus.
+    tier: 'standard',
+    status: 'live',
     modes: ['lipsync'],
     features: ['audio-driven-lip-sync', 'digital-human'],
     video: {
       timeoutMinutes: 30,
+      // EvoLink bills about $0.177 per second of input audio; priced like seedance-2.0 at 720p.
+      creditsPerSecond: { '720p': 60 },
       modes: {
-        reference: { providerModel: 'omnihuman-1.5', seconds: [1, 35], aspects: ['adaptive'], aspectDefault: 'adaptive', qualities: ['720p'], refs: { images: 1, videos: 0, audios: 1, audioSecondsTotal: 35, audioAlone: false }, seed: true, notes: ['One photo of a person plus one audio file (mp3/wav, up to 35 s). The clip is as long as the audio; seconds is not a parameter.'] },
+        reference: { providerModel: 'omnihuman-1.5', seconds: [1, 35], aspects: ['adaptive'], aspectDefault: 'adaptive', qualities: ['720p'], refs: { images: 1, videos: 0, audios: 1, audioSecondsTotal: 35, audioAlone: false }, seed: true, lengthFromAudio: true, notes: ['One photo of a person (refs[0]) plus one audio file (audio_refs[0], mp3/wav, 1 to 35 s). The clip is as long as the audio: seconds is billed from the measured audio length, not sent to the provider.', 'Leave aspect out (adaptive: the photo sets the frame); quality is 720p.'] },
       },
     },
+    credits: { unit: 'second', perUnit: 60 },
     quality: 'premium',
     speed: 'slow',
     bestFor: ['lip-syncing one photo to an existing recording'],

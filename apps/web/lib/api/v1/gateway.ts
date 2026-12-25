@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
 
 type ErrorType =
   | 'validation_error'
@@ -66,9 +67,21 @@ export async function gateway(
     method?: 'GET' | 'POST';
     body?: Record<string, unknown>;
     query?: Record<string, string>;
+    /**
+     * Dashboard calls (same-origin fetch with the session cookie, no
+     * Authorization header): fall back to the signed-in user's Supabase
+     * access token, the same way app/api/v1/me/gallery authenticates.
+     * The edge function's verifyAuth accepts that JWT as well as ma_ keys.
+     */
+    sessionAuth?: boolean;
   } = {},
 ): Promise<NextResponse> {
-  const auth = req.headers.get('authorization');
+  let auth = req.headers.get('authorization');
+  if (!auth?.startsWith('Bearer ') && opts.sessionAuth) {
+    const supabase = await createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.access_token) auth = `Bearer ${session.access_token}`;
+  }
   if (!auth?.startsWith('Bearer ')) {
     return errorResponse(401, 'missing_api_key', 'Authorization header with Bearer token is required');
   }

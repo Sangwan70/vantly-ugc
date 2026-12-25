@@ -294,6 +294,25 @@ services:
       - ./supabase/self-host-gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     ports: ["8000:3000"]
 
+  # Supabase Edge Functions (supabase/functions) on the self-hosted stack:
+  # webhook-provider (worker → job completed/failed for generate_* and v1 jobs),
+  # gallery-delete, job-status, payments webhooks and the rest. The gateway
+  # routes /functions/v1/<name> here; supabase/functions/main picks the function.
+  # Same env file as api-v2 (service-role key, payment and provider secrets).
+  functions:
+    restart: unless-stopped
+    image: supabase/edge-runtime:v1.67.4
+    depends_on:
+      auth: { condition: service_started }
+      rest: { condition: service_started }
+    env_file: ["${ENV_FILE:-.env.local}"]
+    environment:
+      SUPABASE_URL: http://gateway:3000
+      VERIFY_JWT: "false"
+    volumes:
+      - ./supabase/functions:/home/deno/functions:ro
+    command: ["start", "--main-service", "/home/deno/functions/main"]
+
   # Supabase Storage. Three migrations create buckets and RLS policies on
   # storage.objects, and the bare image ships only a stub storage schema — so
   # without this service they failed with 'column "public" of relation "buckets"

@@ -264,6 +264,8 @@ export interface GenerateQuote {
 export interface QuoteExtras {
   /** Sum of video_refs durations in seconds, measured with ffprobe. */
   inputVideoSeconds?: number;
+  /** Length of audio_refs[0] in seconds, measured with ffprobe (lengthFromAudio modes). */
+  inputAudioSeconds?: number;
 }
 
 /**
@@ -288,7 +290,9 @@ export function quoteGenerate(kind: GenerateKind, input: GenerateImageInput | Ge
     const r = resolveVideoRequest(v);
     const rate = m.video?.creditsPerSecond?.[r.quality] ?? perUnit;
     const inputSeconds = v.video_refs?.length ? Math.ceil(extras.inputVideoSeconds ?? 0) : 0;
-    const credits = Math.ceil(base + rate * (v.seconds + inputSeconds));
+    // Audio-driven modes render as long as the audio: bill that, never less than asked.
+    const seconds = r.spec.lengthFromAudio ? Math.max(v.seconds, Math.ceil(extras.inputAudioSeconds ?? 0)) : v.seconds;
+    const credits = Math.ceil(base + rate * (seconds + inputSeconds));
     const refNote = v.video_refs?.length
       ? inputSeconds
         ? ` + ${inputSeconds}s of reference video at the same rate`
@@ -300,7 +304,7 @@ export function quoteGenerate(kind: GenerateKind, input: GenerateImageInput | Ge
       credits,
       mode: r.mode,
       quality: r.quality,
-      breakdown: `${v.seconds}s on ${m.id} (${r.mode} mode, ${r.quality}) at ${rate} credits/${unit}${refNote}${base ? ` + ${base} base` : ''}`,
+      breakdown: `${seconds}s on ${m.id} (${r.mode} mode, ${r.quality}) at ${rate} credits/${unit}${refNote}${base ? ` + ${base} base` : ''}`,
     };
   }
   if (kind === 'image') {
@@ -381,7 +385,9 @@ export const AUTO_MAX_FAIL_RATE = 0.25;
  */
 export function pickAuto(kind: GenerateKind, stats: ModelStatsMap, videoMode?: V2VideoMode): AutoPick {
   const def = V2_MODELS[V2_DEFAULT_MODEL[kind]];
-  const live = liveModels().filter((m) => m.kind === kind && m.credits && (!videoMode || m.video?.modes[videoMode]));
+  // Audio-driven lip-sync models (lengthFromAudio) are never an automatic pick: they need a voice track.
+  const live = liveModels().filter((m) => m.kind === kind && m.credits && (!videoMode || m.video?.modes[videoMode])
+    && !Object.values(m.video?.modes ?? {}).some((spec) => spec?.lengthFromAudio));
   const st = (id: string) => stats[id];
   const failRate = (s?: ModelRecentStats) => (s && s.runs >= AUTO_MIN_SCORED ? s.failed / s.runs : null);
 

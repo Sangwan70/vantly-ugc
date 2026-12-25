@@ -21,5 +21,6 @@ export async function GET(req: NextRequest, { params }: Params) {
 
 export async function DELETE(req: NextRequest, { params }: Params) {
   const { id } = await params;
-  return gateway(req, 'gallery-delete', { body: { jobId: id } });
+  // The gallery's Delete button sends the session cookie, not an API key.
+  return gateway(req, 'gallery-delete', { body: { jobId: id }, sessionAuth: true });
 }

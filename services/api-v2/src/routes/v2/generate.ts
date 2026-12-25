@@ -134,16 +134,28 @@ async function getUserPlanSlug(userId: string): Promise<string> {
   return subscription?.plan_slug ?? 'free';
 }
 
-/** Video-only: measure video_refs durations via the worker so the quote bills them. */
-async function videoQuoteExtras(kind: GenerateKind, body: unknown): Promise<{ inputVideoSeconds?: number }> {
+/**
+ * Video-only: measure via the worker what the quote bills — video_refs durations, and for
+ * audio-driven modes (lengthFromAudio, e.g. omnihuman-1.5) the length of the audio reference.
+ */
+async function videoQuoteExtras(kind: GenerateKind, body: unknown): Promise<{ inputVideoSeconds?: number; inputAudioSeconds?: number }> {
   if (kind !== 'video' || !WORKER_V2_URL || !WORKER_SECRET) return {};
-  const refs = (body as { video_refs?: unknown })?.video_refs;
-  if (!Array.isArray(refs) || !refs.length) return {};
-  const urls = refs.filter((u): u is string => typeof u === 'string' && u.startsWith('https://')).slice(0, 10);
-  if (!urls.length) return {};
-  const durations = await probeMediaDurations(WORKER_V2_URL, WORKER_SECRET, urls);
-  const total = Object.values(durations).reduce((sum: number, d) => sum + (typeof d === 'number' ? d : 0), 0);
-  return total > 0 ? { inputVideoSeconds: total } : {};
+  const b = (body ?? {}) as { model?: unknown; video_refs?: unknown; audio_refs?: unknown };
+  const https = (a: unknown) => (Array.isArray(a) ? a : []).filter((u): u is string => typeof u === 'string' && u.startsWith('https://')).slice(0, 10);
+  const out: { inputVideoSeconds?: number; inputAudioSeconds?: number } = {};
+  const videos = https(b.video_refs);
+  if (videos.length) {
+    const durations = await probeMediaDurations(WORKER_V2_URL, WORKER_SECRET, videos);
+    const total = Object.values(durations).reduce((sum: number, d) => sum + (typeof d === 'number' ? d : 0), 0);
+    if (total > 0) out.inputVideoSeconds = total;
+  }
+  const spec = typeof b.model === 'string' ? V2_MODELS[b.model]?.video?.modes.reference : undefined;
+  const audio = https(b.audio_refs).slice(0, 1);
+  if (spec?.lengthFromAudio && audio.length) {
+    const d = (await probeMediaDurations(WORKER_V2_URL, WORKER_SECRET, audio))[audio[0]];
+    if (typeof d === 'number' && d > 0) out.inputAudioSeconds = d;
+  }
+  return out;
 }
 
 /** POST /v2/quote/:kind — validate + price, no job row, no credits spent. */

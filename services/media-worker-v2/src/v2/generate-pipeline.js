@@ -70,9 +70,16 @@ export const SEEDANCE_MODES = {
     image: 'seedance-2.5-image-to-video',
     reference: 'seedance-2.5-reference-to-video',
   },
+  // Audio-driven lip sync: one photo + one audio, the clip is as long as the audio.
+  'omnihuman-1.5': {
+    reference: 'omnihuman-1.5',
+  },
 };
 
-const VIDEO_TIMEOUT_MIN = { 'seedance-2.0': 30, 'seedance-2.5': 90 };
+/** Provider models whose EvoLink spec is {image_urls[1], audio_url, prompt?, seed?} — no duration/aspect/quality. */
+const AUDIO_DRIVEN = new Set(['omnihuman-1.5']);
+
+const VIDEO_TIMEOUT_MIN = { 'seedance-2.0': 30, 'seedance-2.5': 90, 'omnihuman-1.5': 30 };
 
 // Friendly voice names → ElevenLabs pre-made ids. Mirrors V2_VOICES in
 // @vantly-ugc/schema/v2 (generate.ts); a raw id passes through.
@@ -119,6 +126,18 @@ export function resolveVideoModel(model, mode) {
  */
 export function buildVideoBody(p) {
   const mode = p.mode ?? deriveVideoMode(p);
+  if (AUDIO_DRIVEN.has(p.model)) {
+    if (mode !== 'reference' || !p.refs?.length || !p.audio_refs?.length) {
+      throw new Error(`generate_video: ${p.model} needs one photo in refs and one audio file in audio_refs`);
+    }
+    const prompt = String(p.prompt ?? '').trim();
+    return {
+      image_urls: [p.refs[0]],
+      audio_url: p.audio_refs[0],
+      ...(prompt ? { prompt } : {}),
+      ...(Number.isInteger(p.seed) ? { seed: p.seed } : {}),
+    };
+  }
   const body = {
     prompt: String(p.prompt ?? '').trim(),
     duration: Number(p.seconds ?? 5),
